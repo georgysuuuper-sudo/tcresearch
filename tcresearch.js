@@ -229,7 +229,7 @@ $(function () {
 
 		if (!path) {
 			$card.append($("<p class='result-none'></p>").text("No connection found. Try changing Min. Steps, enabling addons or enabling more aspects."));
-			$results.append($card);
+			$results.prepend($card);
 			updateResultsState();
 			scrollResultIntoView($card);
 			return;
@@ -276,10 +276,41 @@ $(function () {
 		$used.append($total);
 		$card.append($used);
 
-		$results.append($card);
+		$results.prepend($card);
 		updateResultsState();
 		scrollResultIntoView($card);
 	}
+
+	/* ---------- Theme switch ---------- */
+
+	var $themeToggle = $("#theme_toggle");
+
+	function getTheme() {
+		return document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
+	}
+
+	function applyTheme(theme, persist) {
+		var dark = theme === "dark";
+		if (dark) {
+			document.documentElement.setAttribute("data-theme", "dark");
+		} else {
+			document.documentElement.removeAttribute("data-theme");
+		}
+		var label = dark ? "Switch to light theme" : "Switch to dark theme";
+		$themeToggle.attr("aria-label", label).attr("title", label).attr("aria-pressed", dark ? "true" : "false");
+		$("meta[name='theme-color']").attr("content", dark ? "#121019" : "#f6f4fb");
+		if (persist) {
+			try {
+				localStorage.setItem("tc-theme", theme);
+			} catch (err) {}
+		}
+	}
+
+	$themeToggle.on("click", function () {
+		applyTheme(getTheme() === "dark" ? "light" : "dark", true);
+	});
+
+	applyTheme(getTheme(), false);
 
 	/* ---------- Aspect selection & options ---------- */
 

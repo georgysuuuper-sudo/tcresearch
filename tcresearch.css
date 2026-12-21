@@ -11,6 +11,7 @@
 }
 
 :root {
+	color-scheme: light;
 	--bg: #f5f3fa;
 	--surface: #ffffff;
 	--surface-soft: #faf9fd;
@@ -21,9 +22,18 @@
 	--border: #e7e3f1;
 	--border-strong: #d8d2e8;
 	--accent: #6d4bd8;
+	--accent-hover: #5836c2;
 	--accent-strong: #5836c2;
 	--accent-soft: #f0ebfd;
 	--accent-ring: rgba(109, 75, 216, .20);
+	--accent-border: #d7cbf6;
+	--accent-border-soft: #d3c6f5;
+	--hover: #f5f2fc;
+	--hover-strong: #ece5fb;
+	--node-border: #efecf7;
+	--selection: #e2d8fb;
+	--glow-1: rgba(124, 92, 230, .13);
+	--glow-2: rgba(255, 205, 128, .14);
 	--danger-soft: #fdecec;
 	--danger: #c24545;
 	--radius-lg: 20px;
@@ -32,6 +42,36 @@
 	--shadow-card: 0 1px 2px rgba(35, 25, 80, .04), 0 14px 36px -18px rgba(48, 32, 110, .18);
 	--shadow-float: 0 20px 48px -14px rgba(37, 24, 93, .30), 0 2px 6px rgba(37, 24, 93, .06);
 	--font: "Inter", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+}
+
+:root[data-theme="dark"] {
+	color-scheme: dark;
+	--bg: #121019;
+	--surface: #1c1928;
+	--surface-soft: #242034;
+	--ink: #f2effa;
+	--ink-2: #c6c0d8;
+	--muted: #958faa;
+	--faint: #6f6985;
+	--border: #302b43;
+	--border-strong: #453e5f;
+	--accent: #8a6cf0;
+	--accent-hover: #9a7ef5;
+	--accent-strong: #b7a3ff;
+	--accent-soft: rgba(138, 108, 240, .16);
+	--accent-ring: rgba(138, 108, 240, .30);
+	--accent-border: #4a4070;
+	--accent-border-soft: #453c69;
+	--hover: #282338;
+	--hover-strong: #312a47;
+	--node-border: #2c2740;
+	--selection: #3b315d;
+	--glow-1: rgba(130, 95, 255, .18);
+	--glow-2: rgba(255, 170, 90, .07);
+	--danger-soft: rgba(230, 100, 100, .16);
+	--danger: #f18d8d;
+	--shadow-card: 0 1px 2px rgba(0, 0, 0, .30), 0 16px 40px -20px rgba(0, 0, 0, .55);
+	--shadow-float: 0 22px 52px -16px rgba(0, 0, 0, .65), 0 2px 8px rgba(0, 0, 0, .35);
 }
 
 *,
@@ -57,15 +97,16 @@ body {
 	color: var(--ink);
 	background-color: var(--bg);
 	background-image:
-		radial-gradient(900px 420px at 8% -8%, rgba(124, 92, 230, .13), transparent 65%),
-		radial-gradient(760px 380px at 96% 0%, rgba(255, 205, 128, .14), transparent 60%);
+		radial-gradient(900px 420px at 8% -8%, var(--glow-1), transparent 65%),
+		radial-gradient(760px 380px at 96% 0%, var(--glow-2), transparent 60%);
 	background-repeat: no-repeat;
+	transition: background-color .2s ease, color .2s ease;
 	-webkit-font-smoothing: antialiased;
 	-moz-osx-font-smoothing: grayscale;
 }
 
 ::selection {
-	background: #e2d8fb;
+	background: var(--selection);
 	color: var(--ink);
 }
 
@@ -78,6 +119,10 @@ body {
 /* ---------- Header ---------- */
 
 .site-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16px;
 	padding: 34px 2px 24px;
 }
 
@@ -85,6 +130,63 @@ body {
 	display: flex;
 	align-items: center;
 	gap: 14px;
+	min-width: 0;
+}
+
+/* Theme switch */
+
+.theme-toggle {
+	-webkit-appearance: none;
+	appearance: none;
+	flex: none;
+	display: grid;
+	place-items: center;
+	width: 42px;
+	height: 42px;
+	padding: 0;
+	border: 1px solid var(--border);
+	border-radius: 13px;
+	background: var(--surface);
+	box-shadow: var(--shadow-card);
+	color: var(--ink-2);
+	cursor: pointer;
+	transition: background-color .15s ease, border-color .15s ease, color .15s ease, box-shadow .15s ease, transform .08s ease;
+}
+
+.theme-toggle:hover {
+	border-color: var(--accent-border);
+	background: var(--accent-soft);
+	color: var(--accent-strong);
+}
+
+.theme-toggle:active {
+	transform: translateY(1px);
+}
+
+.theme-toggle:focus-visible {
+	outline: none;
+	box-shadow: 0 0 0 4px var(--accent-ring);
+}
+
+.theme-toggle svg {
+	grid-area: 1 / 1;
+	display: block;
+	transition: opacity .18s ease, transform .22s ease;
+}
+
+.theme-toggle .icon-sun {
+	opacity: 0;
+	transform: rotate(-40deg) scale(.7);
+}
+
+:root[data-theme="dark"] .theme-toggle .icon-moon {
+	opacity: 0;
+	transform: rotate(40deg) scale(.7);
+}
+
+:root[data-theme="dark"] .theme-toggle .icon-sun {
+	opacity: 1;
+	transform: none;
 }
 
 .brand-mark {
@@ -251,7 +353,7 @@ body {
 }
 
 .stepper-btn:active {
-	background: #e5dbfb;
+	background: var(--hover-strong);
 }
 
 .stepper-btn:focus-visible {
@@ -331,11 +433,11 @@ body {
 }
 
 .btn-primary:hover {
-	background: var(--accent-strong);
+	background: var(--accent-hover);
 }
 
 .btn-primary:active:not([disabled]) {
-	background: var(--accent-strong);
+	background: var(--accent-hover);
 }
 
 .btn-ghost {
@@ -346,7 +448,7 @@ body {
 
 .btn-ghost:hover:not([disabled]) {
 	background: var(--accent-soft);
-	border-color: #d7cbf6;
+	border-color: var(--accent-border);
 	color: var(--accent-strong);
 }
 
@@ -363,7 +465,7 @@ body {
 
 .btn-small:hover {
 	background: var(--accent-soft);
-	border-color: #d7cbf6;
+	border-color: var(--accent-border);
 	color: var(--accent-strong);
 }
 
@@ -437,7 +539,7 @@ body {
 
 .addon-chip input:checked + span {
 	background: var(--accent-soft);
-	border-color: #d3c6f5;
+	border-color: var(--accent-border-soft);
 	color: var(--accent-strong);
 }
 
@@ -620,7 +722,7 @@ body {
 	align-items: center;
 	gap: 10px;
 	padding: 6px 9px;
-	border: 1px solid #efecf7;
+	border: 1px solid var(--node-border);
 	border-radius: 11px;
 	background: var(--surface-soft);
 }
@@ -720,7 +822,7 @@ body {
 	justify-content: space-between;
 	gap: 10px;
 	padding: 8px 11px;
-	border: 1px solid #efecf7;
+	border: 1px solid var(--node-border);
 	border-radius: 10px;
 	background: var(--surface-soft);
 	color: var(--ink-2);
@@ -821,12 +923,12 @@ body {
 }
 
 #avail > li.aspect:hover {
-	background: #f5f2fc;
-	border-color: #eae4f8;
+	background: var(--hover);
+	border-color: var(--node-border);
 }
 
 #avail > li.aspect:active {
-	background: #ece5fb;
+	background: var(--hover-strong);
 }
 
 #avail > li.aspect.unavail {
@@ -835,7 +937,7 @@ body {
 
 #avail > li.aspect.unavail:hover {
 	opacity: .78;
-	background: #f5f2fc;
+	background: var(--hover);
 }
 
 /* ---------- Help ---------- */
@@ -1148,7 +1250,7 @@ body {
 	overflow-x: hidden;
 	overflow-y: auto;
 	scrollbar-width: thin;
-	scrollbar-color: #d8d2e8 transparent;
+	scrollbar-color: var(--border-strong) transparent;
 }
 
 .select2-results::-webkit-scrollbar {
@@ -1158,7 +1260,7 @@ body {
 .select2-results::-webkit-scrollbar-thumb {
 	border: 2px solid var(--surface);
 	border-radius: 8px;
-	background: #d8d2e8;
+	background: var(--border-strong);
 }
 
 .select2-results::-webkit-scrollbar-track {
