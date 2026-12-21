@@ -133,7 +133,14 @@ body {
 	min-width: 0;
 }
 
-/* Theme switch */
+/* Theme & preset switches */
+
+.header-actions {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex: none;
+}
 
 .theme-toggle {
 	-webkit-appearance: none;
@@ -151,6 +158,80 @@ body {
 	color: var(--ink-2);
 	cursor: pointer;
 	transition: background-color .15s ease, border-color .15s ease, color .15s ease, box-shadow .15s ease, transform .08s ease;
+}
+
+.grib-toggle {
+	-webkit-appearance: none;
+	appearance: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 10px;
+	height: 42px;
+	padding: 0 10px 0 14px;
+	border: 1px solid var(--border);
+	border-radius: 13px;
+	background: var(--surface);
+	box-shadow: var(--shadow-card);
+	color: var(--ink-2);
+	font: inherit;
+	font-size: 12.5px;
+	font-weight: 650;
+	line-height: 1;
+	white-space: nowrap;
+	cursor: pointer;
+	transition: background-color .15s ease, border-color .15s ease, color .15s ease, box-shadow .15s ease, transform .08s ease;
+}
+
+.grib-toggle:hover {
+	border-color: var(--accent-border);
+	color: var(--ink);
+}
+
+.grib-toggle:active {
+	transform: translateY(1px);
+}
+
+.grib-toggle:focus-visible {
+	outline: none;
+	box-shadow: 0 0 0 4px var(--accent-ring);
+}
+
+.grib-toggle.is-on {
+	border-color: var(--accent-border);
+	background: var(--accent-soft);
+	color: var(--accent-strong);
+}
+
+.grib-track {
+	position: relative;
+	flex: none;
+	display: block;
+	width: 34px;
+	height: 20px;
+	border-radius: 999px;
+	background: var(--border-strong);
+	transition: background-color .18s ease;
+}
+
+.grib-thumb {
+	position: absolute;
+	top: 2px;
+	left: 2px;
+	display: block;
+	width: 16px;
+	height: 16px;
+	border-radius: 50%;
+	background: #fff;
+	box-shadow: 0 1px 3px rgba(20, 12, 50, .28);
+	transition: transform .18s cubic-bezier(.34, 1.4, .64, 1);
+}
+
+.grib-toggle.is-on .grib-track {
+	background: var(--accent);
+}
+
+.grib-toggle.is-on .grib-thumb {
+	transform: translateX(14px);
 }
 
 .theme-toggle:hover {
@@ -1330,7 +1411,17 @@ body {
 	}
 
 	.site-header {
+		flex-wrap: wrap;
+		gap: 12px;
 		padding: 24px 2px 18px;
+	}
+
+	.brand {
+		flex: 1 1 100%;
+	}
+
+	.header-actions {
+		margin-left: auto;
 	}
 
 	.brand-mark {

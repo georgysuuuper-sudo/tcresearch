@@ -312,6 +312,100 @@ $(function () {
 
 	applyTheme(getTheme(), false);
 
+	/* ---------- GribLand preset ---------- */
+
+	var GRIB_VERSION = "4.2.2.0";
+	var GRIB_ADDONS = ["fm", "mb"];
+	var $gribToggle = $("#grib_toggle");
+	var gribActive = false;
+	var gribPrevVersion = null;
+
+	function isGribPresetActive() {
+		if ($version.val() !== GRIB_VERSION) return false;
+		return GRIB_ADDONS.every(function (id) {
+			var $input = $("#addons #" + id);
+			return $input.length > 0 && $input.prop("checked");
+		});
+	}
+
+	function syncGribToggle() {
+		gribActive = isGribPresetActive();
+		$gribToggle.toggleClass("is-on", gribActive).attr("aria-checked", gribActive ? "true" : "false");
+	}
+
+	/* Soft synthesized UI chime (Web Audio, no external assets) */
+
+	var uiAudioCtx = null;
+
+	function playUiChime(rising) {
+		var AudioCtor = window.AudioContext || window.webkitAudioContext;
+		if (!AudioCtor) return;
+		if (!uiAudioCtx) {
+			try {
+				uiAudioCtx = new AudioCtor();
+			} catch (err) {
+				return;
+			}
+		}
+		if (uiAudioCtx.state === "suspended") {
+			try {
+				uiAudioCtx.resume();
+			} catch (err) {}
+		}
+		var now = uiAudioCtx.currentTime;
+		function tone(freq, start, duration, peak, type) {
+			var osc = uiAudioCtx.createOscillator();
+			var gain = uiAudioCtx.createGain();
+			osc.type = type || "sine";
+			osc.frequency.setValueAtTime(freq, now + start);
+			gain.gain.setValueAtTime(0.0001, now + start);
+			gain.gain.exponentialRampToValueAtTime(peak, now + start + 0.018);
+			gain.gain.exponentialRampToValueAtTime(0.0001, now + start + duration);
+			osc.connect(gain);
+			gain.connect(uiAudioCtx.destination);
+			osc.start(now + start);
+			osc.stop(now + start + duration + 0.03);
+		}
+		if (rising) {
+			tone(659.25, 0, 0.20, 0.045, "sine");        /* E5 */
+			tone(880.00, 0.085, 0.28, 0.040, "sine");    /* A5 */
+			tone(1318.51, 0.085, 0.22, 0.014, "sine");   /* E6 shimmer */
+		} else {
+			tone(880.00, 0, 0.18, 0.036, "sine");        /* A5 */
+			tone(659.25, 0.075, 0.24, 0.036, "sine");    /* E5 */
+		}
+	}
+
+	function enableAddon(id, enable) {
+		var $input = $("#addons #" + id);
+		if ($input.length && $input.prop("checked") !== enable) {
+			$input.prop("checked", enable).trigger("change");
+		}
+	}
+
+	$gribToggle.on("click", function () {
+		var turningOn = !gribActive;
+		playUiChime(turningOn);
+		if (turningOn) {
+			gribPrevVersion = $version.val();
+			if ($version.val() !== GRIB_VERSION) {
+				$version.val(GRIB_VERSION).trigger("change");
+			}
+			GRIB_ADDONS.forEach(function (id) {
+				enableAddon(id, true);
+			});
+		} else {
+			GRIB_ADDONS.forEach(function (id) {
+				enableAddon(id, false);
+			});
+			if (gribPrevVersion && gribPrevVersion !== GRIB_VERSION && $version.val() === GRIB_VERSION) {
+				$version.val(gribPrevVersion).trigger("change");
+			}
+			gribPrevVersion = null;
+		}
+		syncGribToggle();
+	});
+
 	/* ---------- Aspect selection & options ---------- */
 
 	$("#addons").on("change", ".addon_toggle", function () {
@@ -324,6 +418,7 @@ $(function () {
 			});
 			obj.toggleClass("unavail", !enable);
 		});
+		syncGribToggle();
 	});
 
 	$("#sel_all").on("click", function () {
@@ -374,6 +469,7 @@ $(function () {
 		version = $version.val();
 		closeAllResults();
 		reset_aspects();
+		syncGribToggle();
 	});
 
 	/* ---------- Reset / version switch ---------- */
@@ -428,4 +524,5 @@ $(function () {
 
 	updateResultsState();
 	reset_aspects();
+	syncGribToggle();
 });
