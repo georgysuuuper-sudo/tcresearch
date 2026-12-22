@@ -17,6 +17,17 @@ $(function () {
 	var $results = $("#results");
 	var $combination_box = $("#combination_box");
 	var $spinner = $("#spinner");
+	var reduceMotion = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
+
+	function prefersReducedMotion() {
+		return !!(reduceMotion && reduceMotion.matches);
+	}
+
+	function escapeHtml(value) {
+		return String(value).replace(/[&<>"']/g, function (ch) {
+			return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch];
+		});
+	}
 
 	$version.val(latest_version);
 	var version = latest_version;
@@ -91,20 +102,17 @@ $(function () {
 		});
 	}
 
+	function setAspectAvailable($el, available) {
+		$el.toggleClass("unavail", !available).attr("aria-pressed", available ? "true" : "false");
+	}
+
 	function toggle(obj) {
-		$(obj).find("img").attr("src", function (i, orig) {
-			return (orig.indexOf("color") < 0) ? orig.replace(/mono/, "color") : orig.replace(/color/, "mono");
-		});
-		$(obj).toggleClass("unavail");
+		setAspectAvailable($(obj), $(obj).hasClass("unavail"));
 	}
 
 	function toggle_addons(aspect_list) {
 		aspect_list.forEach(function (e) {
-			var obj = $("#avail #" + e);
-			obj.find("img").attr("src", function (i, orig) {
-				return orig.replace(/color/, "mono");
-			});
-			obj.addClass("unavail");
+			setAspectAvailable($("#avail #" + e), false);
 		});
 	}
 
@@ -132,22 +140,20 @@ $(function () {
 	}
 
 	function hideCombinationBox() {
-		$combination_box.removeClass("is-visible");
+		$combination_box.removeClass("is-visible").attr("aria-hidden", "true");
 	}
 
-	function moveCombinationBox(e) {
-		if (!$combination_box.hasClass("is-visible")) return;
+	function positionCombinationBox(x, y) {
 		var pad = 12, gap = 16;
 		var w = $combination_box.outerWidth(), h = $combination_box.outerHeight();
-		var x = e.clientX + gap;
-		var y = e.clientY + gap;
-		if (x + w > $(window).width() - pad) x = Math.max(pad, e.clientX - w - gap);
-		if (y + h > $(window).height() - pad) y = Math.max(pad, e.clientY - h - gap);
-		$combination_box.css({ left: x + "px", top: y + "px" });
+		var left = x + gap;
+		var top = y + gap;
+		if (left + w > $(window).width() - pad) left = Math.max(pad, x - w - gap);
+		if (top + h > $(window).height() - pad) top = Math.max(pad, y - h - gap);
+		$combination_box.css({ left: left + "px", top: top + "px" });
 	}
 
-	$avail.on("mouseenter", ".aspect", function (e) {
-		var aspect = $(this).attr("id");
+	function showCombinationBox(aspect, x, y) {
 		var combination = combinations[aspect];
 		if (!combination || $.inArray(aspect, version_dictionary[version]["base_aspects"]) >= 0) {
 			hideCombinationBox();
@@ -156,21 +162,189 @@ $(function () {
 		fillCombinationSlot("#left", combination[0]);
 		fillCombinationSlot("#right", combination[1]);
 		fillCombinationSlot("#equals", aspect);
-		$combination_box.addClass("is-visible");
-		moveCombinationBox(e);
+		$combination_box.addClass("is-visible").attr("aria-hidden", "false");
+		positionCombinationBox(x, y);
+	}
+
+	$avail.on("mouseenter", ".aspect", function (e) {
+		showCombinationBox($(this).attr("id"), e.clientX, e.clientY);
 	});
 
 	$avail.on("mousemove", ".aspect", function (e) {
-		moveCombinationBox(e);
+		if ($combination_box.hasClass("is-visible")) positionCombinationBox(e.clientX, e.clientY);
 	});
 
 	$avail.on("mouseleave", ".aspect", hideCombinationBox);
+
+	/* Keyboard users get the same recipe preview anchored to the focused aspect. */
+	$avail.on("focusin", ".aspect", function () {
+		var el = this;
+		var keyboardFocus = true;
+		try {
+			keyboardFocus = el.matches(":focus-visible");
+		} catch (err) {}
+		if (!keyboardFocus) return;
+		var rect = el.getBoundingClientRect();
+		showCombinationBox($(el).attr("id"), rect.left + Math.min(rect.width / 2, 90), rect.top + 8);
+	});
+
+	$avail.on("focusout", ".aspect", hideCombinationBox);
 	$(window).on("scroll blur", hideCombinationBox);
+
+	/* ---------- Toast ---------- */
+
+	var $toastRegion = $("#toast_region");
+	var toastTimer = null;
+	var toastRemaining = 0;
+	var toastStartedAt = 0;
+	var toastState = null;
+
+	function toastIcon(name) {
+		if (name === "check") {
+			return "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M5 12.5l4.2 4.2L19 6.8'/></svg>";
+		}
+		if (name === "alert") {
+			return "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><circle cx='12' cy='12' r='9'/><path d='M12 7.5v5.5M12 16.4v.1'/></svg>";
+		}
+		return "";
+	}
+
+	function clearToastTimer() {
+		if (toastTimer) {
+			clearTimeout(toastTimer);
+			toastTimer = null;
+		}
+	}
+
+	function scheduleToastHide(ms) {
+		clearToastTimer();
+		toastRemaining = ms;
+		toastStartedAt = Date.now();
+		toastTimer = setTimeout(function () {
+			toastTimer = null;
+			hideToast();
+		}, ms);
+	}
+
+	function pauseToastTimer() {
+		if (!toastTimer) return;
+		clearTimeout(toastTimer);
+		toastTimer = null;
+		toastRemaining = Math.max(0, toastRemaining - (Date.now() - toastStartedAt));
+	}
+
+	function resumeToastTimer() {
+		if (!toastState || toastTimer) return;
+		if (toastRemaining <= 0) {
+			hideToast();
+			return;
+		}
+		toastStartedAt = Date.now();
+		toastTimer = setTimeout(function () {
+			toastTimer = null;
+			hideToast();
+		}, toastRemaining);
+	}
+
+	function hideToast(immediate) {
+		if (!toastState) return;
+		var state = toastState;
+		toastState = null;
+		clearToastTimer();
+		var $el = state.$el;
+		$el.off(".toast");
+		if (state.focusFallback && $.contains($el[0], document.activeElement)) {
+			state.focusFallback();
+		}
+		if (immediate || prefersReducedMotion()) {
+			$el.remove();
+			return;
+		}
+		$el.removeClass("is-leaving").addClass("is-leaving");
+		setTimeout(function () {
+			$el.remove();
+		}, 180);
+	}
+
+	function showToast(options) {
+		if (!options || !options.message) return;
+		if (toastState) {
+			clearToastTimer();
+			toastState.$el.off(".toast").remove();
+			toastState = null;
+		}
+		var $toast = $("<div class='toast'></div>");
+		var icon = toastIcon(options.icon);
+		if (icon) $toast.append(icon);
+		$toast.append($("<span class='toast-msg'></span>").text(options.message));
+		if (options.actionLabel && typeof options.onAction === "function") {
+			var onAction = options.onAction;
+			var $action = $("<button type='button' class='toast-action'></button>").text(options.actionLabel);
+			$action.on("click", function () {
+				hideToast();
+				onAction();
+			});
+			$toast.append($action);
+		}
+		$toastRegion.empty().append($toast);
+		toastState = { $el: $toast, focusFallback: options.focusFallback || null };
+		$toast.on("mouseenter.toast focusin.toast", pauseToastTimer);
+		$toast.on("mouseleave.toast", resumeToastTimer);
+		$toast.on("focusout.toast", function (e) {
+			if (e.relatedTarget && $.contains(this, e.relatedTarget)) return;
+			resumeToastTimer();
+		});
+		scheduleToastHide(options.duration || 2600);
+	}
+
+	/* ---------- Clipboard ---------- */
+
+	function legacyCopy(text) {
+		var ta = document.createElement("textarea");
+		ta.value = text;
+		ta.setAttribute("readonly", "");
+		ta.style.position = "fixed";
+		ta.style.top = "0";
+		ta.style.left = "-9999px";
+		ta.style.opacity = "0";
+		document.body.appendChild(ta);
+		var selection = document.getSelection ? document.getSelection() : null;
+		var previous = selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
+		ta.select();
+		ta.setSelectionRange(0, ta.value.length);
+		var ok = false;
+		try {
+			ok = document.execCommand("copy");
+		} catch (err) {
+			ok = false;
+		}
+		document.body.removeChild(ta);
+		if (previous && selection) {
+			selection.removeAllRanges();
+			selection.addRange(previous);
+		}
+		return ok;
+	}
+
+	function copyTextToClipboard(text) {
+		if (navigator.clipboard && window.isSecureContext && navigator.clipboard.writeText) {
+			return navigator.clipboard.writeText(text).then(function () {
+				return true;
+			}, function () {
+				return legacyCopy(text);
+			});
+		}
+		return Promise.resolve(legacyCopy(text));
+	}
 
 	/* ---------- Results ---------- */
 
+	function resultCards() {
+		return $results.children(".result-card").not(".is-leaving");
+	}
+
 	function updateResultsState() {
-		var count = $results.children(".result-card").length;
+		var count = resultCards().length;
 		$("#results_empty").toggle(count === 0);
 		var $count = $("#results_count");
 		if (count > 0) {
@@ -183,6 +357,7 @@ $(function () {
 
 	function closeAllResults() {
 		$results.children(".result-card").remove();
+		hideToast(true);
 		updateResultsState();
 	}
 
@@ -194,11 +369,17 @@ $(function () {
 		var vh = window.innerHeight || document.documentElement.clientHeight;
 		if (rect.top < 0 || rect.bottom > vh) {
 			try {
-				el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+				el.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "nearest" });
 			} catch (err) {
 				el.scrollIntoView();
 			}
 		}
+	}
+
+	function swipeHintMarkup() {
+		return "<div class='result-swipe-hint' aria-hidden='true'>" +
+			"<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'><path d='M6 6l12 12M18 6L6 18'/></svg>" +
+			"</div>";
 	}
 
 	function run() {
@@ -206,7 +387,10 @@ $(function () {
 		var to = $toSel.select2("val");
 		var minSteps = clampSteps($spinner.val());
 		$spinner.val(minSteps);
-		if (!from || !to) return;
+		if (!from || !to) {
+			showToast({ message: "Pick both aspects first", icon: "alert", duration: 2600 });
+			return;
+		}
 
 		var path = find(from, to, minSteps);
 		var id = from + "to" + to;
@@ -219,16 +403,29 @@ $(function () {
 
 		$("#" + id).remove();
 		var $card = $("<section class='result-card'></section>").attr("id", id);
+		$card.append(swipeHintMarkup());
+		var $surface = $("<div class='result-surface'></div>");
 		var $heading = $("<div class='result-heading'></div>");
 		$heading.append($("<div class='result-kicker'></div>").text("Connection"));
 		$heading.append($("<h3 class='result-title'></h3>").text(title));
 		var $head = $("<header class='result-head'></header>");
 		$head.append($heading);
-		$head.append($("<button type='button' class='result-close' title='Close' aria-label='Close result'>&times;</button>"));
-		$card.append($head);
+		var $actions = $("<div class='result-actions'></div>");
+		if (path) {
+			$actions.append(
+				"<button type='button' class='result-copy' title='Copy chain' aria-label='Copy chain'>" +
+					"<svg class='icon-link' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M10 13.5a4 4 0 0 0 5.7.4l3-3a4 4 0 0 0-5.7-5.7l-1.4 1.4'/><path d='M14 10.5a4 4 0 0 0-5.7-.4l-3 3a4 4 0 0 0 5.7 5.7l1.4-1.4'/></svg>" +
+					"<svg class='icon-check' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M5 12.5l4.2 4.2L19 6.8'/></svg>" +
+				"</button>"
+			);
+		}
+		$actions.append("<button type='button' class='result-close' title='Close' aria-label='Close result'>&times;</button>");
+		$head.append($actions);
+		$surface.append($head);
 
 		if (!path) {
-			$card.append($("<p class='result-none'></p>").text("No connection found. Try changing Min. Steps, enabling addons or enabling more aspects."));
+			$surface.append($("<p class='result-none'></p>").text("No connection found. Try changing Min. Steps, enabling addons or enabling more aspects."));
+			$card.append($surface);
 			$results.prepend($card);
 			updateResultsState();
 			scrollResultIntoView($card);
@@ -236,25 +433,30 @@ $(function () {
 		}
 
 		var $chain = $("<ol class='result-chain'></ol>");
+		var names = [];
 		var loop_count = 0;
 		path.forEach(function (e) {
 			loop_count++;
+			var name = formatAspectName(translate[e]);
+			names.push(name);
 			if (loop_count != 1 && loop_count != path.length) {
 				aspect_count[e]++;
 				step_count++;
 			}
+			var delay = (Math.min(loop_count - 1, 9) * 28) + "ms";
 			if (loop_count > 1) {
-				$chain.append($("<li class='chain-arrow' aria-hidden='true'>&darr;</li>"));
+				$chain.append($("<li class='chain-arrow' aria-hidden='true'>&darr;</li>").css("animation-delay", delay));
 			}
-			var $node = $("<li class='chain-node'></li>");
+			var $node = $("<li class='chain-node'></li>").css("animation-delay", delay);
 			$node.append($("<img alt=''>").attr("src", "aspects/color/" + translate[e] + ".png"));
 			var $text = $("<div class='chain-text'></div>");
-			$text.append($("<div class='chain-name'></div>").text(formatAspectName(translate[e])));
+			$text.append($("<div class='chain-name'></div>").text(name));
 			$text.append($("<div class='chain-desc'></div>").text(e));
 			$node.append($text);
 			$chain.append($node);
 		});
-		$card.append($chain);
+		$surface.append($chain);
+		$card.data("copyText", names.join(" \u2192 "));
 
 		var $used = $("<div class='aspects-used'></div>");
 		$used.append($("<div class='used-title'></div>").text("Aspects Used"));
@@ -274,12 +476,252 @@ $(function () {
 		$total.append("Total Steps: ");
 		$total.append($("<strong></strong>").text(step_count));
 		$used.append($total);
-		$card.append($used);
+		$surface.append($used);
 
+		$card.append($surface);
 		$results.prepend($card);
 		updateResultsState();
 		scrollResultIntoView($card);
 	}
+
+	/* ---------- Result card: copy, swipe to close, undo ---------- */
+
+	var COPY_FEEDBACK_MS = 1600;
+	var SWIPE_AXIS_LOCK = 8;
+	var SWIPE_COMMIT_MIN = 96;
+
+	function focusResultTarget() {
+		var $next = resultCards().first();
+		if ($next.length) {
+			$next.find(".result-close").trigger("focus");
+		} else {
+			$("#find_connection").trigger("focus");
+		}
+	}
+
+	function setCopied($btn) {
+		var timer = $btn.data("copyTimer");
+		if (timer) clearTimeout(timer);
+		$btn.addClass("is-copied");
+		$btn.data("copyTimer", setTimeout(function () {
+			$btn.removeClass("is-copied").removeData("copyTimer");
+		}, COPY_FEEDBACK_MS));
+	}
+
+	$results.on("click", ".result-copy", function () {
+		var $btn = $(this);
+		var $card = $btn.closest(".result-card");
+		var text = $card.data("copyText");
+		if (!text) return;
+		copyTextToClipboard(text).then(function (ok) {
+			if (ok) {
+				setCopied($btn);
+				showToast({ message: "Chain copied", icon: "check", duration: 2400, focusFallback: function () { $btn.trigger("focus"); } });
+			} else {
+				showToast({ message: "Couldn't copy the chain. Try again.", icon: "alert", duration: 3200, focusFallback: function () { $btn.trigger("focus"); } });
+			}
+		});
+	});
+
+	function resetSwipeVisual($card) {
+		$card.children(".result-surface").css("transform", "");
+		$card.children(".result-swipe-hint").css("opacity", "").find("svg").css("transform", "");
+	}
+
+	function collapseCard($card, done) {
+		var el = $card[0];
+		var height = el.offsetHeight;
+		$card.addClass("is-leaving");
+		$card.css({ height: height + "px", marginBottom: "0px" });
+		void el.offsetHeight;
+		$card.css({ height: "0px", marginBottom: "-12px", opacity: "0" });
+		var finished = false;
+		function finish() {
+			if (finished) return;
+			finished = true;
+			if (done) done();
+		}
+		$card.one("transitionend", function (e) {
+			var orig = e.originalEvent;
+			if (e.target === el && orig && orig.propertyName === "height") finish();
+		});
+		setTimeout(finish, prefersReducedMotion() ? 0 : 280);
+	}
+
+	function finalizeDismiss($card, undoable, restoreFocus) {
+		var anchor = $card[0].nextSibling;
+		collapseCard($card, function () {
+			$card.detach();
+			updateResultsState();
+			if (undoable) {
+				showToast({
+					message: "Chain closed",
+					actionLabel: "Undo",
+					duration: 5000,
+					onAction: function () {
+						restoreCard($card, anchor);
+					},
+					focusFallback: focusResultTarget
+				});
+			}
+		});
+		if (restoreFocus) {
+			setTimeout(function () {
+				var active = document.activeElement;
+				if (!active || active === document.body || $.contains($card[0], active)) focusResultTarget();
+			}, 0);
+		}
+	}
+
+	function dismissCard($card, options) {
+		if (!$card || !$card.length || $card.hasClass("is-leaving")) return;
+		options = options || {};
+		$card.removeClass("is-swiping is-returning");
+		resetSwipeVisual($card);
+		finalizeDismiss($card, options.undoable, options.restoreFocus);
+	}
+
+	function restoreCard($card, anchor) {
+		var id = $card[0].id;
+		if (id) {
+			$results.children(".result-card").filter(function () {
+				return this.id === id;
+			}).remove();
+		}
+		$card.removeClass("is-leaving is-swiping is-returning").css({ height: "", marginBottom: "", opacity: "" });
+		resetSwipeVisual($card);
+		if (anchor && anchor.parentNode === $results[0]) {
+			$results[0].insertBefore($card[0], anchor);
+		} else {
+			$results.prepend($card);
+		}
+		updateResultsState();
+		scrollResultIntoView($card);
+		var $close = $card.find(".result-close");
+		if ($close.length) $close.trigger("focus");
+		showToast({ message: "Chain restored", icon: "check", duration: 2000, focusFallback: focusResultTarget });
+	}
+
+	var swipe = null;
+
+	function swipeReset() {
+		swipe = null;
+	}
+
+	/* Pointer events are not in jQuery 1.7's event property whitelist, so read the native event. */
+	function nativePointer(e) {
+		return e.originalEvent || e;
+	}
+
+	$(document).on("pointerdown", function (e) {
+		var oe = nativePointer(e);
+		if (oe.button !== undefined && oe.button !== 0) return;
+		if (swipe) return;
+		var $card = $(e.target).closest(".result-card");
+		if (!$card.length || !$card.closest("#results").length) return;
+		if ($card.hasClass("is-leaving") || $card.hasClass("is-swiping") || $card.hasClass("is-returning")) return;
+		if ($(e.target).closest("button, a, input, textarea, select, label").length) return;
+		swipe = {
+			card: $card,
+			surface: $card.children(".result-surface"),
+			hint: $card.children(".result-swipe-hint"),
+			pointerId: oe.pointerId,
+			startX: oe.clientX,
+			startY: oe.clientY,
+			lastX: oe.clientX,
+			lastTime: Date.now(),
+			velocity: 0,
+			dx: 0,
+			locked: false,
+			active: false
+		};
+	});
+
+	$(document).on("pointermove", function (e) {
+		var oe = nativePointer(e);
+		if (!swipe || oe.pointerId !== swipe.pointerId) return;
+		var dx = oe.clientX - swipe.startX;
+		var dy = oe.clientY - swipe.startY;
+		if (!swipe.locked) {
+			if (Math.abs(dx) < SWIPE_AXIS_LOCK && Math.abs(dy) < SWIPE_AXIS_LOCK) return;
+			if (Math.abs(dy) > Math.abs(dx)) {
+				swipeReset();
+				return;
+			}
+			swipe.locked = true;
+			swipe.active = true;
+			swipe.card.addClass("is-swiping");
+			try {
+				swipe.card[0].setPointerCapture(swipe.pointerId);
+			} catch (err) {}
+		}
+		e.preventDefault();
+		var now = Date.now();
+		var dt = Math.max(1, now - swipe.lastTime);
+		var instant = (oe.clientX - swipe.lastX) / dt;
+		swipe.velocity = swipe.velocity * 0.65 + instant * 0.35;
+		swipe.lastX = oe.clientX;
+		swipe.lastTime = now;
+		swipe.dx = dx > 0 ? dx : dx * 0.22;
+		swipe.surface[0].style.transform = "translateX(" + swipe.dx.toFixed(1) + "px)";
+		var progress = Math.max(0, Math.min(1, dx / SWIPE_COMMIT_MIN));
+		swipe.hint[0].style.opacity = dx > 0 ? (0.35 + 0.65 * progress).toFixed(3) : "0";
+		swipe.hint.find("svg")[0].style.transform = "scale(" + (0.6 + 0.4 * progress).toFixed(3) + ")";
+	});
+
+	$(document).on("pointerup pointercancel", function (e) {
+		var oe = nativePointer(e);
+		if (!swipe || oe.pointerId !== swipe.pointerId) return;
+		var s = swipe;
+		swipeReset();
+		if (!s.active) return;
+		if (s.card[0].releasePointerCapture) {
+			try {
+				if (s.card[0].hasPointerCapture(s.pointerId)) s.card[0].releasePointerCapture(s.pointerId);
+			} catch (err) {}
+		}
+		var width = s.card[0].offsetWidth || 300;
+		var threshold = Math.min(SWIPE_COMMIT_MIN, width * 0.35);
+		var committed = oe.type === "pointerup" && (s.dx >= threshold || (s.dx > 28 && s.velocity > 0.45));
+		if (committed) {
+			s.card.removeClass("is-swiping").addClass("is-leaving");
+			s.surface[0].style.transform = "translateX(" + (width + 24) + "px)";
+			s.hint[0].style.opacity = "1";
+			s.hint.find("svg")[0].style.transform = "scale(1)";
+			setTimeout(function () {
+				finalizeDismiss(s.card, true, false);
+			}, prefersReducedMotion() ? 0 : 200);
+		} else {
+			s.card.removeClass("is-swiping").addClass("is-returning");
+			s.surface[0].style.transform = "";
+			s.hint[0].style.opacity = "0";
+			s.hint.find("svg")[0].style.transform = "";
+			var finished = false;
+			function settle() {
+				if (finished) return;
+				finished = true;
+				s.card.removeClass("is-returning");
+				resetSwipeVisual(s.card);
+			}
+			$(s.surface[0]).one("transitionend", function (ev) {
+				var orig = ev.originalEvent;
+				if (ev.target === s.surface[0] && orig && orig.propertyName === "transform") settle();
+			});
+			setTimeout(settle, prefersReducedMotion() ? 0 : 380);
+		}
+	});
+
+	function cancelSwipe() {
+		if (!swipe) return;
+		var s = swipe;
+		swipeReset();
+		if (s.active) {
+			s.card.removeClass("is-swiping is-returning");
+			resetSwipeVisual(s.card);
+		}
+	}
+
+	$(window).on("blur", cancelSwipe);
 
 	/* ---------- Theme switch ---------- */
 
@@ -412,37 +854,36 @@ $(function () {
 		var addon = $(this).attr("id");
 		var enable = this.checked;
 		addon_dictionary[addon]["aspects"].forEach(function (e) {
-			var obj = $("#avail #" + e);
-			obj.find("img").attr("src", function (i, orig) {
-				return enable ? orig.replace(/mono/, "color") : orig.replace(/color/, "mono");
-			});
-			obj.toggleClass("unavail", !enable);
+			setAspectAvailable($("#avail #" + e), enable);
 		});
 		syncGribToggle();
 	});
 
 	$("#sel_all").on("click", function () {
 		$avail.find(".aspect").each(function () {
-			$(this).find("img").attr("src", function (i, orig) {
-				return orig.replace("mono", "color");
-			});
-			$(this).removeClass("unavail");
+			setAspectAvailable($(this), true);
 		});
 		$(".addon_toggle").prop("checked", true);
+		syncGribToggle();
 	});
 
 	$("#desel_all").on("click", function () {
 		$avail.find(".aspect").each(function () {
-			$(this).find("img").attr("src", function (i, orig) {
-				return orig.replace("color", "mono");
-			});
-			$(this).addClass("unavail");
+			setAspectAvailable($(this), false);
 		});
 		$(".addon_toggle").prop("checked", false);
+		syncGribToggle();
 	});
 
 	$avail.on("click", ".aspect", function () {
 		toggle(this);
+	});
+
+	$avail.on("keydown", ".aspect", function (e) {
+		if (e.key === "Enter" || e.key === " " || e.key === "Spacebar") {
+			e.preventDefault();
+			toggle(this);
+		}
 	});
 
 	$(".stepper").on("click", ".stepper-btn", function () {
@@ -461,8 +902,7 @@ $(function () {
 	$("#close_results").on("click", closeAllResults);
 
 	$results.on("click", ".result-close", function () {
-		$(this).closest(".result-card").remove();
-		updateResultsState();
+		dismissCard($(this).closest(".result-card"), { undoable: true, restoreFocus: true });
 	});
 
 	$version.on("change", function () {
@@ -488,7 +928,17 @@ $(function () {
 		aspects = aspects.concat(tier_aspects);
 		push_addons(aspects, combinations);
 		aspects.forEach(function (aspect) {
-			$avail.append('<li class="aspect" id="' + aspect + '"><img src="aspects/color/' + translate[aspect] + '.png" alt="" /><div>' + formatAspectName(translate[aspect]) + '</div><div class="desc">' + aspect + '</div></li>');
+			var name = formatAspectName(translate[aspect]);
+			$avail.append(
+				'<li class="aspect" id="' + escapeHtml(aspect) + '" role="button" tabindex="0" aria-pressed="true" aria-label="' + escapeHtml(name + " (" + aspect + ")") + '">' +
+					'<span class="aspect-icon" aria-hidden="true">' +
+						'<img class="ico-color" src="aspects/color/' + escapeHtml(translate[aspect]) + '.png" alt="" />' +
+						'<img class="ico-mono" src="aspects/mono/' + escapeHtml(translate[aspect]) + '.png" alt="" />' +
+					'</span>' +
+					'<div>' + escapeHtml(name) + '</div>' +
+					'<div class="desc">' + escapeHtml(aspect) + '</div>' +
+				'</li>'
+			);
 		});
 		toggle_addons(addon_aspects);
 		var ddData = [];
